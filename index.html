@@ -242,11 +242,15 @@
 
     $("schoolBrand").textContent = APP_CONFIG.schoolName;
     $("schoolHero").textContent = `${APP_CONFIG.schoolName} • Tahun Pelajaran ${APP_CONFIG.academicYear}`;
-    drawIdleCanvas();
-    if (!APP_CONFIG.apiUrl || APP_CONFIG.apiUrl.includes("https://script.google.com/macros/s/AKfycbyuH5HE5UtOHnGRpuRd6BxQH5xXpCGmRT9FXA62kb2myuhyREpMkPfxgps8HUSCM_28/exec")) {
-      $("submitNote").textContent = "Aplikasi belum terhubung ke Google Drive sekolah. Admin perlu memasang URL Web App pada konfigurasi index.html.";
-    }
+   drawIdleCanvas();
 
+if (
+  !APP_CONFIG.apiUrl ||
+  APP_CONFIG.apiUrl.includes("TEMPEL_URL_WEB_APP_DI_SINI")
+) {
+  $("submitNote").textContent =
+    "Aplikasi belum terhubung ke Google Drive sekolah. Admin perlu memasang URL Web App pada konfigurasi index.html.";
+}
     function drawIdleCanvas() {
       previewCtx.fillStyle = "#b91c1c";
       previewCtx.fillRect(0, 0, OUT_W, OUT_H);
