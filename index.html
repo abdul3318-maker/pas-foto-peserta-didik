@@ -110,6 +110,29 @@
           <div class="stage-label" id="stageLabel">LATAR MERAH OTOMATIS</div>
         </div>
         <div class="camera-actions">
+          <div id="backgroundSettings" style="background:#fff7f7;padding:15px;border:1px solid #fecaca;border-radius:12px;margin:14px 0;">
+
+  <label for="backgroundMode">
+    Ganti warna latar belakang?
+  </label>
+
+  <select id="backgroundMode" style="width:100%;margin-top:8px;">
+    <option value="yes">Ya, ganti latar</option>
+    <option value="no">Tidak, gunakan latar asli</option>
+  </select>
+
+  <div id="backgroundColorWrap" style="margin-top:12px;">
+    <label for="backgroundColor">Pilih warna latar:</label>
+
+    <select id="backgroundColor" style="width:100%;margin-top:8px;">
+      <option value="#d00000">Merah</option>
+      <option value="#0057b8">Biru</option>
+      <option value="#ffffff">Putih</option>
+      <option value="#000000">Hitam</option>
+    </select>
+  </div>
+
+</div>
           <button class="btn btn-primary" id="startCamera" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h3l1.5-2h7l1.5 2h3A1.5 1.5 0 0 1 21.5 9v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z"/><circle cx="12" cy="13" r="4"/></svg>
             Aktifkan Kamera
@@ -403,10 +426,33 @@ if (
       foregroundCtx.drawImage(maskCanvas, 0, 0, foregroundCanvas.width, foregroundCanvas.height);
       foregroundCtx.globalCompositeOperation = "source-over";
 
-      compositeCtx.fillStyle = "#d00000";
-      compositeCtx.fillRect(0, 0, compositeCanvas.width, compositeCanvas.height);
-      compositeCtx.drawImage(foregroundCanvas, 0, 0);
-      drawCover(previewCtx, compositeCanvas, OUT_W, OUT_H);
+// Jika memilih TIDAK, gunakan foto asli
+if ($("backgroundMode").value === "no") {
+  drawCover(previewCtx, workCanvas, OUT_W, OUT_H);
+  return;
+}
+
+// Jika memilih YA, gunakan warna yang dipilih
+const selectedBackground =
+  $("backgroundColor").value || "#d00000";
+
+compositeCtx.fillStyle = selectedBackground;
+
+compositeCtx.fillRect(
+  0,
+  0,
+  compositeCanvas.width,
+  compositeCanvas.height
+);
+
+compositeCtx.drawImage(foregroundCanvas, 0, 0);
+
+drawCover(
+  previewCtx,
+  compositeCanvas,
+  OUT_W,
+  OUT_H
+);
     }
 
     function drawCover(ctx, source, targetWidth, targetHeight) {
@@ -580,7 +626,24 @@ if (
         submitButton.disabled = !capturedBlob || !isApiConfigured();
       }
     }
+// Pengaturan pilihan latar belakang
+const backgroundModeSelect = $("backgroundMode");
+const backgroundColorWrap = $("backgroundColorWrap");
 
+function updateBackgroundColorOptions() {
+  if (backgroundModeSelect.value === "yes") {
+    backgroundColorWrap.classList.remove("hidden");
+  } else {
+    backgroundColorWrap.classList.add("hidden");
+  }
+}
+
+backgroundModeSelect.addEventListener(
+  "change",
+  updateBackgroundColorOptions
+);
+
+updateBackgroundColorOptions();
     $("startCamera").addEventListener("click", startCamera);
     $("switchCamera").addEventListener("click", async () => {
       facingMode = facingMode === "user" ? "environment" : "user";
