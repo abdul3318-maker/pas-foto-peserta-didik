@@ -4,7 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#991b1b">
-  <meta name="description" content="Pendataan pas foto peserta didik dengan pilihan latar belakang otomatis.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Layanan pendataan pas foto peserta didik dengan pilihan latar belakang otomatis.">
+  <meta property="og:title" content="Pendataan Pas Foto Peserta Didik">
+  <meta property="og:description" content="Isi identitas, ambil pas foto langsung dari HP, dan pilih warna latar belakang resmi sekolah.">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23991b1b'/%3E%3Cpath d='M5 8.5h2.5l1.2-1.8h6.6l1.2 1.8H19A1.5 1.5 0 0 1 20.5 10v7A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17v-7A1.5 1.5 0 0 1 5 8.5Z' fill='none' stroke='white' stroke-width='1.8'/%3E%3Ccircle cx='12' cy='13.2' r='3.2' fill='none' stroke='white' stroke-width='1.8'/%3E%3C/svg%3E">
   <title>Pendataan Pas Foto Peserta Didik</title>
   <style>
     :root {
@@ -49,6 +55,7 @@
       box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);
     }
     #previewCanvas { display:block; width:100%; height:100%; object-fit:cover; }
+    #previewCanvas.mirrored { transform:scaleX(-1); }
     .camera-placeholder {
       position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
       justify-content:center; text-align:center; color:#fff; padding:25px; pointer-events:none;
@@ -104,6 +111,13 @@
     }
     input:focus,select:focus { border-color:#dc7777; box-shadow:0 0 0 3px rgba(220,38,38,.1); }
     input::placeholder { color:#a0aaba; }
+    .pin-wrap { position:relative; display:flex; align-items:center; }
+    .pin-wrap input { padding-right:64px; }
+    .pin-toggle {
+      position:absolute; right:8px; border:0; background:#f1f5f9; color:#334155;
+      font-size:11px; font-weight:700; padding:6px 8px; border-radius:7px; cursor:pointer;
+    }
+    .pin-toggle:hover { background:#e2e8f0; }
     .hint { font-size:11px; color:#7b8798; margin-top:-2px; }
     .consent {
       display:flex; gap:10px; align-items:flex-start; padding:13px;
@@ -159,7 +173,7 @@
       </div>
       <div>
         <div class="brandline" id="schoolBrand">Pendataan Peserta Didik</div>
-        <div class="brand-sub">Layanan foto peserta didik • Tahun Pelajaran 2026/2027</div>
+        <div class="brand-sub" id="schoolSub">Layanan foto peserta didik • Tahun Pelajaran 2026/2027</div>
       </div>
     </header>
 
@@ -282,7 +296,10 @@
             </div>
             <div class="field">
               <label for="accessPin">Kode akses dari sekolah <span class="required">*</span></label>
-              <input id="accessPin" name="accessPin" type="password" maxlength="40" autocomplete="off" placeholder="Masukkan kode sekolah" required>
+              <div class="pin-wrap">
+                <input id="accessPin" name="accessPin" type="password" maxlength="40" autocomplete="off" placeholder="Masukkan kode sekolah" required>
+                <button type="button" class="pin-toggle" id="togglePin" aria-label="Tampilkan kode akses">Lihat</button>
+              </div>
             </div>
           </div>
 
@@ -312,7 +329,7 @@
         <rect x="3" y="10" width="18" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/><path d="M12 14v3"/>
       </svg>
       <div>
-        <strong>Perlindungan data:</strong> Foto dan identitas dikirim ke penyimpanan Google Drive sekolah yang aksesnya perlu dibatasi oleh admin. Foto diproses pada perangkat sebelum dikirim.
+        <strong>Perlindungan data:</strong> Foto dan identitas dikirim ke penyimpanan Google Drive sekolah yang aksesnya dibatasi oleh admin. Foto diproses langsung pada perangkat sebelum dikirim.
       </div>
     </div>
     <div class="footer">Layanan pendataan sekolah • Gunakan tautan resmi yang dibagikan oleh pihak sekolah.</div>
@@ -323,7 +340,10 @@
   <iframe id="uploadFrame" name="uploadFrame" title="Pengiriman data" class="hidden"></iframe>
 
   <script type="module">
-    // URL ini dipertahankan sesuai alamat Web App yang Anda kirim.
+    /**
+     * KONFIGURASI UTAMA APLIKASI
+     * Sesuaikan identitas sekolah dan URL Web App Google Apps Script di bawah ini.
+     */
     const APP_CONFIG = {
       schoolName: "SD Negeri Buluri",
       academicYear: "2026/2027",
@@ -336,7 +356,7 @@
 
     const OUT_W = 720;
     const OUT_H = 960;
-    const MAX_UPLOAD_BYTES = 1400000; // Di bawah batas 1.500.000 byte pada Code.gs.
+    const MAX_UPLOAD_BYTES = 1400000; // Di bawah batas 1.500.000 byte pada Code.gs
     const $ = (id) => document.getElementById(id);
 
     const video = $("cameraVideo");
@@ -350,6 +370,7 @@
 
     let stream = null;
     let segmenter = null;
+    let segmenterPromise = null;
     let running = false;
     let processing = false;
     let rafId = 0;
@@ -358,9 +379,12 @@
     let capturedDataUrl = "";
     let sending = false;
     let activeNonce = "";
+    let lastTimestamp = 0;
 
     const workCanvas = document.createElement("canvas");
     const workCtx = workCanvas.getContext("2d", { willReadFrequently:true });
+    const rawCapturedCanvas = document.createElement("canvas");
+    const rawCapturedCtx = rawCapturedCanvas.getContext("2d", { willReadFrequently:true });
     const maskCanvas = document.createElement("canvas");
     const maskCtx = maskCanvas.getContext("2d", { willReadFrequently:true });
     const foregroundCanvas = document.createElement("canvas");
@@ -369,6 +393,7 @@
     const compositeCtx = compositeCanvas.getContext("2d");
 
     $("schoolBrand").textContent = APP_CONFIG.schoolName;
+    $("schoolSub").textContent = `Layanan foto peserta didik • Tahun Pelajaran ${APP_CONFIG.academicYear}`;
     $("schoolHero").textContent = `${APP_CONFIG.schoolName} • Tahun Pelajaran ${APP_CONFIG.academicYear}`;
     drawIdleCanvas();
 
@@ -376,7 +401,14 @@
       $("submitNote").textContent = "Aplikasi belum terhubung ke Google Drive sekolah. Admin perlu memeriksa URL Web App.";
     }
 
+    function nextTimestamp() {
+      const now = performance.now();
+      lastTimestamp = now > lastTimestamp ? now : lastTimestamp + 1;
+      return lastTimestamp;
+    }
+
     function drawIdleCanvas() {
+      preview.classList.remove("mirrored");
       previewCtx.fillStyle = "#b91c1c";
       previewCtx.fillRect(0, 0, OUT_W, OUT_H);
     }
@@ -411,30 +443,40 @@
 
     async function loadSegmenter() {
       if (segmenter) return segmenter;
+      if (segmenterPromise) return segmenterPromise;
 
-      setCameraStatus("Memuat mesin pengolah foto AI. Koneksi internet diperlukan saat pertama kali.", "");
-      const { FilesetResolver, ImageSegmenter } = await import(BUNDLE_URL);
-      const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+      segmenterPromise = (async () => {
+        setCameraStatus("Memuat mesin pengolah foto AI. Koneksi internet diperlukan saat pertama kali…", "");
+        const { FilesetResolver, ImageSegmenter } = await import(BUNDLE_URL);
+        const vision = await FilesetResolver.forVisionTasks(WASM_URL);
 
-      const options = {
-        baseOptions: { modelAssetPath:MODEL_URL, delegate:"GPU" },
-        runningMode:"VIDEO",
-        outputCategoryMask:true,
-        outputConfidenceMasks:true
-      };
+        const options = {
+          baseOptions: { modelAssetPath:MODEL_URL, delegate:"GPU" },
+          runningMode:"VIDEO",
+          outputCategoryMask:true,
+          outputConfidenceMasks:true
+        };
+
+        try {
+          segmenter = await ImageSegmenter.createFromOptions(vision, options);
+        } catch {
+          options.baseOptions.delegate = "CPU";
+          segmenter = await ImageSegmenter.createFromOptions(vision, options);
+        }
+        return segmenter;
+      })();
 
       try {
-        segmenter = await ImageSegmenter.createFromOptions(vision, options);
-      } catch (gpuError) {
-        options.baseOptions.delegate = "CPU";
-        segmenter = await ImageSegmenter.createFromOptions(vision, options);
+        return await segmenterPromise;
+      } catch (err) {
+        segmenterPromise = null;
+        throw err;
       }
-      return segmenter;
     }
 
     async function startCamera() {
       if (!window.isSecureContext) {
-        setCameraStatus("Kamera memerlukan halaman HTTPS. Buka aplikasi dari GitHub Pages.", "err");
+        setCameraStatus("Kamera memerlukan halaman HTTPS. Buka aplikasi dari tautan GitHub Pages.", "err");
         return;
       }
 
@@ -464,6 +506,8 @@
         }
 
         running = true;
+        rawCapturedCanvas.width = 0;
+        preview.classList.toggle("mirrored", facingMode === "user");
         placeholder.classList.add("hidden");
         $("frameGuide").classList.remove("hidden");
         $("switchCamera").disabled = false;
@@ -511,6 +555,21 @@
       };
     }
 
+    function syncProcessingCanvasSize(width, height) {
+      if (maskCanvas.width !== width || maskCanvas.height !== height) {
+        maskCanvas.width = width;
+        maskCanvas.height = height;
+      }
+      if (foregroundCanvas.width !== width || foregroundCanvas.height !== height) {
+        foregroundCanvas.width = width;
+        foregroundCanvas.height = height;
+      }
+      if (compositeCanvas.width !== width || compositeCanvas.height !== height) {
+        compositeCanvas.width = width;
+        compositeCanvas.height = height;
+      }
+    }
+
     function renderLoop() {
       if (!running) return;
 
@@ -521,13 +580,8 @@
         if (workCanvas.width !== size.width || workCanvas.height !== size.height) {
           workCanvas.width = size.width;
           workCanvas.height = size.height;
-          maskCanvas.width = size.width;
-          maskCanvas.height = size.height;
-          foregroundCanvas.width = size.width;
-          foregroundCanvas.height = size.height;
-          compositeCanvas.width = size.width;
-          compositeCanvas.height = size.height;
         }
+        syncProcessingCanvasSize(size.width, size.height);
 
         workCtx.drawImage(video, 0, 0, size.width, size.height);
 
@@ -538,9 +592,9 @@
           processing = false;
         } else {
           try {
-            segmenter.segmentForVideo(workCanvas, performance.now(), (result) => {
+            segmenter.segmentForVideo(workCanvas, nextTimestamp(), (result) => {
               try {
-                renderBackground(result);
+                renderBackground(result, workCanvas);
               } catch (error) {
                 console.error("Pengolahan latar:", error);
                 setCameraStatus("Pengolahan latar mengalami kendala. Coba aktifkan kamera kembali.", "err");
@@ -560,14 +614,15 @@
       rafId = requestAnimationFrame(renderLoop);
     }
 
-    function renderBackground(result) {
+    function renderBackground(result, sourceCanvas = workCanvas) {
       const confidenceMasks = result.confidenceMasks || [];
       const personMask = confidenceMasks.length > 1 ? confidenceMasks[1] : confidenceMasks[0];
       const categoryMask = result.categoryMask;
 
-      const mw = personMask?.width || categoryMask?.width || workCanvas.width;
-      const mh = personMask?.height || categoryMask?.height || workCanvas.height;
+      const mw = personMask?.width || categoryMask?.width || sourceCanvas.width;
+      const mh = personMask?.height || categoryMask?.height || sourceCanvas.height;
 
+      syncProcessingCanvasSize(sourceCanvas.width, sourceCanvas.height);
       if (maskCanvas.width !== mw || maskCanvas.height !== mh) {
         maskCanvas.width = mw;
         maskCanvas.height = mh;
@@ -599,7 +654,7 @@
 
       foregroundCtx.clearRect(0, 0, foregroundCanvas.width, foregroundCanvas.height);
       foregroundCtx.globalCompositeOperation = "source-over";
-      foregroundCtx.drawImage(workCanvas, 0, 0, foregroundCanvas.width, foregroundCanvas.height);
+      foregroundCtx.drawImage(sourceCanvas, 0, 0, foregroundCanvas.width, foregroundCanvas.height);
       foregroundCtx.globalCompositeOperation = "destination-in";
       foregroundCtx.drawImage(maskCanvas, 0, 0, foregroundCanvas.width, foregroundCanvas.height);
       foregroundCtx.globalCompositeOperation = "source-over";
@@ -643,6 +698,7 @@
       stream = null;
       video.srcObject = null;
 
+      preview.classList.remove("mirrored");
       $("startCamera").disabled = false;
       $("switchCamera").disabled = true;
       $("capturePhoto").disabled = true;
@@ -655,7 +711,6 @@
     }
 
     async function createUploadPhoto() {
-      // Resolusi 720 x 960 dan kualitas bertahap menjaga ukuran di bawah batas Code.gs.
       const exportCanvas = document.createElement("canvas");
       exportCanvas.width = OUT_W;
       exportCanvas.height = OUT_H;
@@ -667,7 +722,6 @@
         if (blob && blob.size <= MAX_UPLOAD_BYTES) return blob;
       }
 
-      // Cadangan terakhir: perkecil resolusi agar tetap di bawah batas server.
       const smallerCanvas = document.createElement("canvas");
       smallerCanvas.width = 600;
       smallerCanvas.height = 800;
@@ -681,11 +735,38 @@
       throw new Error("Ukuran foto masih terlalu besar. Ambil foto dengan latar dan cahaya yang lebih sederhana.");
     }
 
+    async function renderCapturedResult() {
+      if (!rawCapturedCanvas.width || !rawCapturedCanvas.height) return;
+
+      if ($("backgroundMode").value === "no") {
+        drawCover(previewCtx, rawCapturedCanvas, OUT_W, OUT_H);
+      } else {
+        const seg = await loadSegmenter();
+        seg.segmentForVideo(rawCapturedCanvas, nextTimestamp(), (result) => {
+          try {
+            renderBackground(result, rawCapturedCanvas);
+          } finally {
+            result.confidenceMasks?.forEach(mask => mask.close?.());
+            result.categoryMask?.close?.();
+          }
+        });
+      }
+
+      const blob = await createUploadPhoto();
+      capturedBlob = blob;
+      capturedDataUrl = await blobToDataUrl(blob);
+
+      $("submitForm").disabled = !isApiConfigured();
+      $("submitNote").textContent = isApiConfigured()
+        ? `Foto siap (${Math.round(blob.size / 1024)} KB). Lengkapi identitas dan persetujuan orang tua, lalu kirim.`
+        : "Foto siap, tetapi URL Google Drive sekolah belum terpasang dengan benar.";
+    }
+
     async function capturePhoto() {
       if (!running) return;
 
       if ($("backgroundMode").value === "yes" && !segmenter) {
-        setCameraStatus("Pengolah latar belum siap. Muat ulang halaman dan coba lagi.", "err");
+        setCameraStatus("Pengolah latar belum siap. Tunggu sebentar lalu coba lagi.", "err");
         return;
       }
 
@@ -693,22 +774,19 @@
         $("capturePhoto").disabled = true;
         setCameraStatus("Menyimpan hasil foto ke perangkat…", "");
 
-        const blob = await createUploadPhoto();
-        capturedBlob = blob;
-        capturedDataUrl = await blobToDataUrl(blob);
+        rawCapturedCanvas.width = workCanvas.width || OUT_W;
+        rawCapturedCanvas.height = workCanvas.height || OUT_H;
+        rawCapturedCtx.drawImage(workCanvas, 0, 0, rawCapturedCanvas.width, rawCapturedCanvas.height);
 
         stopCamera();
         placeholder.classList.add("hidden");
         $("frameGuide").classList.add("hidden");
         updateStageLabel();
+
+        await renderCapturedResult();
+
         $("retakePhoto").disabled = false;
-        $("submitForm").disabled = !isApiConfigured();
-
-        $("submitNote").textContent = isApiConfigured()
-          ? `Foto siap (${Math.round(blob.size / 1024)} KB). Lengkapi identitas dan persetujuan orang tua, lalu kirim.`
-          : "Foto siap, tetapi URL Google Drive sekolah belum terpasang dengan benar.";
-
-        setCameraStatus("Foto berhasil diambil. Periksa hasil foto sebelum mengirim.", "ok");
+        setCameraStatus("Foto berhasil diambil. Anda masih bisa mengubah warna latar sebelum mengirim.", "ok");
 
       } catch (error) {
         $("capturePhoto").disabled = false;
@@ -769,7 +847,6 @@
         };
 
         const handleMessage = (event) => {
-          // Hanya terima pesan dari iframe pengiriman yang sedang dipakai.
           if (event.source !== uploadFrame.contentWindow) return;
 
           const message = event.data;
@@ -858,6 +935,7 @@
         form.reset();
         capturedBlob = null;
         capturedDataUrl = "";
+        rawCapturedCanvas.width = 0;
         drawIdleCanvas();
         placeholder.classList.remove("hidden");
         $("frameGuide").classList.add("hidden");
@@ -877,27 +955,59 @@
       }
     }
 
-    // Pilihan latar dapat diubah sebelum mengambil foto.
-    function updateBackgroundSettings() {
+    async function updateBackgroundSettings() {
       const replaceBackground = $("backgroundMode").value === "yes";
       $("backgroundColorWrap").classList.toggle("hidden", !replaceBackground);
       updateStageLabel();
 
       if (running) {
         if (replaceBackground && !segmenter) {
-          setCameraStatus("Pengolah latar belum siap. Aktifkan ulang kamera untuk memuat pengolah foto.", "err");
+          try {
+            await loadSegmenter();
+            setCameraStatus("Pengolah latar siap. Pratinjau latar belakang telah aktif.", "ok");
+          } catch {
+            setCameraStatus("Gagal memuat pengolah latar. Periksa koneksi internet.", "err");
+          }
         } else if (!replaceBackground) {
           setCameraStatus("Latar asli dipilih. Kamera menampilkan latar dari lokasi foto.", "ok");
+        } else {
+          setCameraStatus("Mode ganti latar aktif.", "ok");
+        }
+      } else if (capturedBlob && rawCapturedCanvas.width > 0) {
+        try {
+          setCameraStatus("Memperbarui latar pada hasil foto…", "");
+          await renderCapturedResult();
+          setCameraStatus("Latar foto berhasil diperbarui.", "ok");
+        } catch (error) {
+          setCameraStatus(error.message || "Gagal memperbarui latar foto.", "err");
         }
       }
     }
 
     $("backgroundMode").addEventListener("change", updateBackgroundSettings);
-    $("backgroundColor").addEventListener("change", () => {
+    $("backgroundColor").addEventListener("change", async () => {
       updateStageLabel();
       if (running && $("backgroundMode").value === "yes") {
         setCameraStatus("Warna latar diubah. Pratinjau sedang diperbarui.", "ok");
+      } else if (capturedBlob && rawCapturedCanvas.width > 0 && $("backgroundMode").value === "yes") {
+        try {
+          await renderCapturedResult();
+          setCameraStatus("Warna latar foto berhasil diperbarui.", "ok");
+        } catch (error) {
+          setCameraStatus(error.message || "Gagal memperbarui warna latar.", "err");
+        }
       }
+    });
+
+    $("nisn").addEventListener("input", (e) => {
+      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+    });
+
+    $("togglePin").addEventListener("click", () => {
+      const pinInput = $("accessPin");
+      const isHidden = pinInput.type === "password";
+      pinInput.type = isHidden ? "text" : "password";
+      $("togglePin").textContent = isHidden ? "Tutup" : "Lihat";
     });
 
     $("startCamera").addEventListener("click", startCamera);
@@ -913,6 +1023,7 @@
     $("retakePhoto").addEventListener("click", async () => {
       capturedBlob = null;
       capturedDataUrl = "";
+      rawCapturedCanvas.width = 0;
       $("submitForm").disabled = true;
       $("retakePhoto").disabled = true;
       await startCamera();
